@@ -1,0 +1,630 @@
+// schema.prisma — COMPLETE PRODUCTION SCHEMA
+
+generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["fullTextSearch", "fullTextIndex"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ AUTHENTICATION & IDENTITY ============
+
+model Citizen {
+  id                String            @id @default(cuid())
+  aadhaarHash       String?           @unique // Hashed, never stored plain
+  aadhaarLast4      String?           // Only last 4 digits
+  fullName          String
+  fullNameHindi     String?
+  dateOfBirth       DateTime?
+  gender            Gender?
+  mobile            String?           @unique
+  mobileVerified     Boolean           @default(false)
+  panNumber          String?           @unique  // PAN card number
+  panVerified        Boolean           @default(false)
+  email             String?           @unique
+  emailVerified     Boolean           @default(false)
+  profilePhoto      String?           // URL
+  preferredLanguage Language          @default(HINDI)
+  preferredFontSize FontSize          @default(MEDIUM)
+  highContrast      Boolean           @default(false)
+  voiceEnabled      Boolean           @default(true)
+  
+  // Address
+  addressLine1      String?
+  addressLine2      String?
+  ward              String?
+  pincode           String?
+  city              String?
+  state             String?
+  
+  // Flags
+  isActive          Boolean           @default(true)
+  isVerified        Boolean           @default(false)
+  isBPL             Boolean           @default(false) // Below poverty line
+  isSCST            Boolean           @default(false)
+  isPWD             Boolean           @default(false) // Person with disability
+  
+  // Timestamps
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  lastLoginAt       DateTime?
+  
+  // Relations
+  sessions          Session[]
+  otpRequests       OTPRequest[]
+  applications      Application[]
+  bills             Bill[]
+  complaints        Complaint[]
+  payments          Payment[]
+  documents         Document[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  
+  @@map("citizens")
+}
+
+model Session {
+  id            String    @id @default(cuid())
+  citizenId     String
+  kioskId       String
+  token         String    @unique
+  refreshToken  String    @unique
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+  ipAddress     String?
+  userAgent     String?
+  isActive      Boolean   @default(true)
+  
+  citizen       Citizen   @relation(fields: [citizenId], references: [id])
+  kiosk         Kiosk     @relation(fields: [kioskId], references: [id])
+  
+  @@map("sessions")
+}
+
+model OTPRequest {
+  id            String      @id @default(cuid())
+  citizenId     String?
+  mobile        String
+  otp           String      // Hashed
+  purpose       OTPPurpose
+  attempts      Int         @default(0)
+  maxAttempts   Int         @default(3)
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime    @default(now())
+  
+  citizen       Citizen?    @relation(fields: [citizenId], references: [id])
+  
+  @@map("otp_requests")
+}
+
+// ============ KIOSK MANAGEMENT ============
+
+model Kiosk {
+  id              String      @id @default(cuid())
+  kioskCode       String      @unique // e.g., "MUM-ANDHERI-01"
+  displayName     String
+  location        String
+  ward            String
+  city            String
+  state           String
+  latitude        Float?
+  longitude       Float?
+  isActive        Boolean     @default(true)
+  isOnline        Boolean     @default(false)
+  lastHeartbeat   DateTime?
+  softwareVersion String?
+  ipAddress       String?
+  
+  // Hardware status
+  printerStatus   HardwareStatus  @default(UNKNOWN)
+  scannerStatus   HardwareStatus  @default(UNKNOWN)
+  cameraStatus    HardwareStatus  @default(UNKNOWN)
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  sessions        Session[]
+  auditLogs       AuditLog[]
+  
+  @@map("kiosks")
+}
+
+// ============ UTILITY SERVICES ============
+
+model Application {
+  id                String              @id @default(cuid())
+  applicationNumber String              @unique // e.g., "ELEC/2026/12345"
+  citizenId         String
+  serviceType       ServiceType
+  subServiceType    String
+  status            ApplicationStatus   @default(SUBMITTED)
+  priority          Priority            @default(NORMAL)
+  
+  // Form data (JSONB for flexibility)
+  formData          Json
+  
+  // Assignment
+  assignedOfficerId String?
+  assignedAt        DateTime?
+  
+  // Inspection
+  inspectionDate    DateTime?
+  inspectionNotes   String?
+  inspectionPhotos  String[]
+  
+  // Resolution
+  resolvedAt        DateTime?
+  rejectionReason   String?
+  approvalNotes     String?
+  
+  // Fees
+  estimatedFee      Float?
+  feePaid           Float?
+  feePaymentId      String?
+  
+  // Tracking
+  estimatedCompletion DateTime?
+  slaDeadline         DateTime?
+  
+  // Blockchain
+  blockchainHash      String?
+  blockchainTxId      String?
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  
+  citizen           Citizen     @relation(fields: [citizenId], references: [id])
+  documents         Document[]
+  payments          Payment[]
+  statusHistory     ApplicationStatusHistory[]
+  notifications     Notification[]
+  
+  @@map("applications")
+}
+
+model ApplicationStatusHistory {
+  id              String              @id @default(cuid())
+  applicationId   String
+  status          ApplicationStatus
+  notes           String?
+  changedById     String?
+  changedByRole   String?
+  timestamp       DateTime            @default(now())
+  blockchainHash  String?
+  
+  application     Application         @relation(fields: [applicationId], references: [id])
+  
+  @@map("application_status_history")
+}
+
+// ============ BILLING ============
+
+model Bill {
+  id              String      @id @default(cuid())
+  billNumber      String      @unique
+  citizenId       String
+  serviceType     ServiceType
+  consumerNumber  String
+  consumerName    String
+  
+  // Bill details
+  billingPeriod   String      // e.g., "JAN 2026"
+  billDate        DateTime
+  dueDate         DateTime
+  
+  // Amounts
+  previousReading Float?
+  currentReading  Float?
+  unitsConsumed   Float?
+  unitRate        Float?
+  fixedCharges    Float       @default(0)
+  consumption     Float       @default(0)
+  taxes           Float       @default(0)
+  arrears         Float       @default(0)
+  penalties       Float       @default(0)
+  subsidyAmount   Float       @default(0)
+  totalAmount     Float
+  
+  // Status
+  isPaid          Boolean     @default(false)
+  paidAt          DateTime?
+  paidAmount      Float?
+  
+  // Monthly data for charts (JSON array)
+  historicalData  Json?
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  citizen         Citizen     @relation(fields: [citizenId], references: [id])
+  payments        Payment[]
+  
+  @@map("bills")
+}
+
+// ============ COMPLAINTS ============
+
+model Complaint {
+  id              String          @id @default(cuid())
+  ticketNumber    String          @unique // e.g., "TKT-2026-98765"
+  citizenId       String
+  serviceType     ServiceType
+  category        String
+  subcategory     String?
+  
+  description     String
+  audioDescription String?       // URL to audio file
+  photos          String[]
+  videos          String[]
+  
+  // Location
+  addressLine1    String?
+  latitude        Float?
+  longitude       Float?
+  locationAccuracy Float?
+  
+  // Priority & Status
+  priority        Priority        @default(NORMAL)
+  status          ComplaintStatus @default(OPEN)
+  
+  // Assignment
+  assignedTo      String?
+  assignedAt      DateTime?
+  
+  // Resolution
+  resolvedAt      DateTime?
+  resolutionNotes String?
+  resolutionPhotos String[]
+  satisfactionRating Int?        // 1-5
+  
+  // SLA
+  slaDeadline     DateTime?
+  isEscalated     Boolean         @default(false)
+  escalatedAt     DateTime?
+  escalatedTo     String?
+  
+  // Anonymous
+  isAnonymous     Boolean         @default(false)
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  citizen         Citizen         @relation(fields: [citizenId], references: [id])
+  
+  @@map("complaints")
+}
+
+// ============ PAYMENTS ============
+
+model Payment {
+  id                String          @id @default(cuid())
+  transactionId     String          @unique // Gateway transaction ID
+  citizenId         String
+  
+  // References (optional)
+  billId            String?
+  applicationId     String?
+  complaintId       String?
+  
+  amount            Float
+  gst               Float           @default(0)
+  platformFee       Float           @default(0)
+  totalAmount       Float
+  
+  currency          String          @default("INR")
+  
+  paymentMode       PaymentMode
+  paymentGateway    String          @default("RAZORPAY")
+  gatewayOrderId    String?
+  gatewayPaymentId  String?
+  
+  status            PaymentStatus   @default(INITIATED)
+  
+  // Receipt
+  receiptNumber     String          @unique @default(cuid())
+  receiptUrl        String?
+  
+  // Blockchain
+  blockchainHash    String?
+  
+  failureReason     String?
+  refundAmount      Float?
+  refundedAt        DateTime?
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  citizen           Citizen         @relation(fields: [citizenId], references: [id])
+  bill              Bill?           @relation(fields: [billId], references: [id])
+  application       Application?    @relation(fields: [applicationId], references: [id])
+  
+  @@map("payments")
+}
+
+// ============ DOCUMENTS ============
+
+model Document {
+  id              String          @id @default(cuid())
+  citizenId       String
+  applicationId   String?
+  
+  documentType    DocumentType
+  fileName        String
+  originalName    String
+  mimeType        String
+  fileSize        Int             // bytes
+  url             String
+  thumbnailUrl    String?
+  
+  // OCR extracted text
+  extractedText   String?
+  extractedData   Json?           // Structured data from OCR
+  
+  // Verification
+  isVerified      Boolean         @default(false)
+  verifiedAt      DateTime?
+  verifiedById    String?
+  verificationNotes String?
+  
+  // Aadhaar specific
+  isAadhaarMasked Boolean         @default(false)
+  
+  // Source
+  source          DocumentSource  @default(UPLOAD)
+  digiLockerId    String?
+  
+  // Encryption
+  encryptionKey   String?
+  checksum        String?
+  
+  isDeleted       Boolean         @default(false)
+  deletedAt       DateTime?
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  citizen         Citizen         @relation(fields: [citizenId], references: [id])
+  application     Application?    @relation(fields: [applicationId], references: [id])
+  
+  @@map("documents")
+}
+
+// ============ NOTIFICATIONS ============
+
+model Notification {
+  id              String              @id @default(cuid())
+  citizenId       String
+  applicationId   String?
+  
+  type            NotificationType
+  title           String
+  titleHindi      String?
+  body            String
+  bodyHindi       String?
+  
+  channel         NotificationChannel
+  
+  // Status
+  isSent          Boolean             @default(false)
+  sentAt          DateTime?
+  isRead          Boolean             @default(false)
+  readAt          DateTime?
+  
+  // For SMS/Email
+  recipient       String?             // mobile or email
+  externalId      String?             // SMS/Email service ID
+  
+  createdAt       DateTime            @default(now())
+  
+  citizen         Citizen             @relation(fields: [citizenId], references: [id])
+  application     Application?        @relation(fields: [applicationId], references: [id])
+  
+  @@map("notifications")
+}
+
+// ============ AUDIT ============
+
+model AuditLog {
+  id          String      @id @default(cuid())
+  citizenId   String?
+  kioskId     String?
+  action      String
+  entityType  String?
+  entityId    String?
+  oldValues   Json?
+  newValues   Json?
+  ipAddress   String?
+  userAgent   String?
+  metadata    Json?
+  timestamp   DateTime    @default(now())
+  
+  citizen     Citizen?    @relation(fields: [citizenId], references: [id])
+  kiosk       Kiosk?      @relation(fields: [kioskId], references: [id])
+  
+  @@map("audit_logs")
+}
+
+// ============ ENUMS ============
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum Language {
+  HINDI 
+  ENGLISH 
+  MARATHI 
+  GUJARATI 
+  TAMIL 
+  TELUGU 
+  KANNADA 
+  MALAYALAM
+  BENGALI 
+  PUNJABI 
+  ODIA 
+  ASSAMESE 
+  URDU 
+  KASHMIRI 
+  KONKANI 
+  MANIPURI
+  NEPALI 
+  BODO 
+  DOGRI 
+  MAITHILI 
+  SANTALI 
+  SINDHI
+}
+
+enum FontSize {
+  SMALL 
+  MEDIUM 
+  LARGE 
+  EXTRA_LARGE
+}
+
+enum ServiceType {
+  ELECTRICITY 
+  GAS_PNG 
+  GAS_LPG 
+  WATER 
+  WASTE_MANAGEMENT
+  PROPERTY_TAX 
+  BIRTH_CERTIFICATE 
+  DEATH_CERTIFICATE
+  MARRIAGE_CERTIFICATE 
+  TRADE_LICENSE 
+  BUILDING_APPROVAL
+  ROAD_COMPLAINT 
+  GENERAL_MUNICIPAL
+}
+
+enum ApplicationStatus {
+  SUBMITTED 
+  DOCUMENTS_PENDING 
+  DOCUMENTS_UNDER_VERIFICATION
+  DOCUMENTS_VERIFIED 
+  PAYMENT_PENDING 
+  PAYMENT_RECEIVED
+  INSPECTION_SCHEDULED 
+  INSPECTION_COMPLETED 
+  APPROVAL_PENDING
+  APPROVED 
+  WORK_ORDER_ISSUED 
+  INSTALLATION_SCHEDULED
+  INSTALLATION_COMPLETED 
+  SERVICE_ACTIVATED 
+  REJECTED 
+  CLOSED
+}
+
+enum ComplaintStatus {
+  OPEN 
+  ACKNOWLEDGED 
+  IN_PROGRESS 
+  INSPECTION_SCHEDULED
+  RESOLVED 
+  CLOSED 
+  REOPENED 
+  ESCALATED
+}
+
+enum PaymentStatus {
+  INITIATED 
+  PROCESSING 
+  SUCCESS 
+  FAILED 
+  REFUNDED 
+  PARTIALLY_REFUNDED
+}
+
+enum PaymentMode {
+  UPI 
+  DEBIT_CARD 
+  CREDIT_CARD 
+  NET_BANKING 
+  DIGITAL_WALLET
+  CASH 
+  NEFT 
+  RTGS 
+  BBPS
+}
+
+enum Priority {
+  LOW 
+  NORMAL 
+  HIGH 
+  URGET 
+  EMERGENCY
+}
+
+enum DocumentType {
+  AADHAAR_CARD 
+  PAN_CARD 
+  VOTER_ID 
+  DRIVING_LICENSE 
+  RATION_CARD
+  PASSPORT 
+  PROPERTY_TAX_RECEIPT 
+  SALE_DEED 
+  RENT_AGREEMENT
+  ELECTRICITY_BILL 
+  WATER_BILL 
+  GAS_BILL 
+  NOC 
+  BUILDING_PLAN
+  PHOTO 
+  INCOME_CERTIFICATE 
+  CASTE_CERTIFICATE 
+  BPL_CERTIFICATE 
+  OTHER
+}
+
+enum DocumentSource {
+  UPLOAD 
+  SCANNER 
+  WEBCAM 
+  DIGILOCKER 
+  USB 
+  QR_UPLOAD
+}
+
+enum OTPPurpose {
+  LOGIN 
+  REGISTRATION 
+  AADHAAR_VERIFY 
+  TRANSACTION 
+  DOCUMENT_ACCESS
+}
+
+enum HardwareStatus {
+  ONLINE 
+  OFFLINE 
+  ERROR 
+  UNKNOWN
+}
+
+enum NotificationType {
+  APPLICATION_UPDATE 
+  PAYMENT_CONFIRMATION 
+  COMPLAINT_UPDATE
+  INSPECTION_REMINDER 
+  DOCUMENT_REQUIRED 
+  ACCOUNT_ACTIVITY
+  SYSTEM_ALERT 
+  PROMOTIONAL
+}
+
+enum NotificationChannel {
+  SMS 
+  EMAIL 
+  PUSH 
+  WHATSAPP 
+  IN_APP
+}

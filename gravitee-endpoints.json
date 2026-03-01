@@ -1,0 +1,52 @@
+{
+    "name": "SUVIDHA-Kiosk-Gateway",
+    "version": "1.0",
+    "description": "Gravitee API Gateway Configuration for SUVIDHA features",
+    "endpoints": [
+        {
+            "name": "Bill-Predict",
+            "path": "/api/v1/billing/analyze",
+            "method": "POST",
+            "policies": [
+                "Rate Limit (5/min)"
+            ],
+            "purpose": "Checks for bill anomalies."
+        },
+        {
+            "name": "Grievance-Hub",
+            "path": "/api/v1/tickets/report",
+            "method": "POST",
+            "policies": [
+                "Data Transformation"
+            ],
+            "purpose": "Files complaint with photo & geo-tag."
+        },
+        {
+            "name": "City-Pulse",
+            "path": "/api/v1/map/heatmap",
+            "method": "GET",
+            "policies": [
+                "Cache (10 min)"
+            ],
+            "purpose": "Returns coordinates of issues for the map."
+        },
+        {
+            "name": "Community-Voice",
+            "path": "/api/v1/vote",
+            "method": "POST",
+            "policies": [
+                "IP Filtering"
+            ],
+            "purpose": "Handles upvotes on local issues."
+        },
+        {
+            "name": "SOS-Trigger",
+            "path": "/api/v1/emergency/sos",
+            "method": "POST",
+            "policies": [
+                "High Priority / Bypass Rate Limit"
+            ],
+            "purpose": "Broadcasts SOS to nearest responders."
+        }
+    ]
+}

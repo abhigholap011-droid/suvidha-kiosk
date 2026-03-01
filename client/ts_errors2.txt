@@ -1,0 +1,2 @@
+﻿src/components/ai/VisionScanner.tsx(4,40): error TS6133: 'Sparkles' is declared but its value is never read.
+src/components/ai/VisionScanner.tsx(4,50): error TS6133: 'AlertCircle' is declared but its value is never read.

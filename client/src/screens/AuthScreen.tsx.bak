@@ -1,0 +1,493 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
+import { Phone, Shield, Lock, RefreshCcw, CheckCircle2, ArrowRight } from 'lucide-react';
+import { useAuthStore } from '../stores/authStore';
+
+const DEMO_OTP = '123456';
+type Step = 'PHONE' | 'AADHAAR' | 'OTP' | 'SUCCESS';
+
+const STEPS = [
+    { key: 'PHONE', label: 'Mobile', icon: Phone },
+    { key: 'AADHAAR', label: 'Verify', icon: Shield },
+    { key: 'OTP', label: 'OTP', icon: Lock },
+];
+
+/* ── Floating stat bubbles on the left panel ───────────── */
+const STATS = [
+    { value: '1.2M+', label: 'Citizens', delay: 0 },
+    { value: '12 Cr', label: 'Collected', delay: 2 },
+    { value: '24×7', label: 'Uptime', delay: 4 },
+    { value: '99.9%', label: 'Accuracy', delay: 1 },
+    { value: '50+', label: 'Services', delay: 3 },
+];
+
+/* ── OTP Input ─────────────────────────────────────────── */
+const OTPInput: React.FC<{ values: string[]; onChange: (v: string[]) => void }> = ({ values, onChange }) => {
+    const refs = useRef<(HTMLInputElement | null)[]>([]);
+    const handle = (i: number, raw: string) => {
+        const digit = raw.replace(/\D/g, '').slice(-1);
+        const next = [...values];
+        next[i] = digit;
+        onChange(next);
+        if (digit && i < 5) refs.current[i + 1]?.focus();
+    };
+    const handleKey = (i: number, e: React.KeyboardEvent) => {
+        if (e.key === 'Backspace' && !values[i] && i > 0) refs.current[i - 1]?.focus();
+    };
+    return (
+        <div className="flex gap-3 justify-center">
+            {values.map((v, i) => (
+                <input key={i} ref={el => { refs.current[i] = el; }}
+                    type="tel" inputMode="numeric" maxLength={1} value={v}
+                    onChange={e => handle(i, e.target.value)}
+                    onKeyDown={e => handleKey(i, e)}
+                    onFocus={e => e.target.select()}
+                    className={`w-12 h-14 text-center text-2xl font-bold rounded-2xl border-2 outline-none transition-all duration-300 ag-input-glow
+                        ${v
+                            ? 'border-[var(--ag-saffron)] bg-[var(--ag-saffron)]/5 text-white scale-105 shadow-[0_0_20px_var(--ag-saffron-glow)]'
+                            : 'border-white/15 bg-white/5 text-white/80 focus:border-[var(--ag-saffron)]/60 hover:border-white/25'
+                        }`}
+                    style={{ fontFamily: 'var(--ag-font-mono)' }}
+                />
+            ))}
+        </div>
+    );
+};
+
+/* ═══════════════════════════════════════════════════════════
+   ANTIGRAVITY AUTH SCREEN
+   ═══════════════════════════════════════════════════════════ */
+export const AuthScreen: React.FC = () => {
+    const navigate = useNavigate();
+    const { loginWithOTP } = useAuthStore();
+
+    const [step, setStep] = useState<Step>('PHONE');
+    const [phone, setPhone] = useState('');
+    const [aadhaar, setAadhaar] = useState('');
+    const [otp, setOtp] = useState(['', '', '', '', '', '']);
+    const [timer, setTimer] = useState(60);
+    const [errors, setErrors] = useState<Record<string, string>>({});
+    const [isLoading, setIsLoading] = useState(false);
+    const [maskedPhone, setMaskedPhone] = useState('');
+
+    const stepIdx = STEPS.findIndex(s => s.key === step);
+
+    useEffect(() => {
+        if (step !== 'OTP') return;
+        setOtp(['1', '2', '3', '4', '5', '6']);
+        const id = setInterval(() => setTimer(t => t > 0 ? t - 1 : 0), 1000);
+        return () => clearInterval(id);
+    }, [step]);
+
+    const formatAadhaar = (v: string) =>
+        v.replace(/\D/g, '').slice(0, 12).replace(/(\d{4})(\d{0,4})(\d{0,4})/, (_, a, b, c) =>
+            [a, b, c].filter(Boolean).join(' '));
+
+    const validate = (): boolean => {
+        const e: Record<string, string> = {};
+        if (step === 'PHONE' && phone.replace(/\D/g, '').length < 6) e.phone = 'Enter valid mobile number';
+        if (step === 'AADHAAR' && aadhaar.replace(/\s/g, '').length < 8) e.aadhaar = 'Enter valid Aadhaar number';
+        setErrors(e);
+        return !Object.keys(e).length;
+    };
+
+    const handleNext = async () => {
+        if (!validate()) return;
+        setIsLoading(true);
+        await new Promise(r => setTimeout(r, 500));
+        if (step === 'PHONE') {
+            const d = phone.replace(/\D/g, '');
+            setMaskedPhone(`${d.slice(0, 2)}****${d.slice(-4)}`);
+            setStep('AADHAAR');
+        } else if (step === 'AADHAAR') {
+            setStep('OTP');
+            setTimer(60);
+        }
+        setIsLoading(false);
+    };
+
+    const handleVerify = async () => {
+        setIsLoading(true);
+        await new Promise(r => setTimeout(r, 700));
+        if (otp.join('') === DEMO_OTP) {
+            await loginWithOTP(aadhaar.replace(/\s/g, ''), otp.join(''));
+            setStep('SUCCESS');
+            setTimeout(() => navigate('/dashboard'), 2200);
+        } else {
+            setErrors({ otp: 'Invalid OTP. Demo OTP is 123456.' });
+        }
+        setIsLoading(false);
+    };
+
+    useEffect(() => {
+        if (step === 'OTP' && otp.every(d => d !== '') && !isLoading) handleVerify();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [otp]);
+
+    return (
+        <div className="min-h-screen flex" style={{ background: 'var(--ag-base)' }}>
+
+            {/* ═══ LEFT — Animated City Skyline ═══ */}
+            <div className="hidden lg:flex lg:w-[52%] relative overflow-hidden">
+                {/* City image (unchanged) */}
+                <motion.img initial={{ scale: 1.08 }} animate={{ scale: 1 }} transition={{ duration: 2, ease: 'easeOut' }}
+                    src="/assets/city-hero.jpg" alt="Smart City" className="absolute inset-0 w-full h-full object-cover"
+                    onError={e => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?w=1200&auto=format'; }}
+                />
+
+                {/* Deep overlay */}
+                <div className="absolute inset-0" style={{ background: 'linear-gradient(135deg, rgba(10,15,44,0.92) 0%, rgba(10,15,44,0.75) 40%, rgba(10,15,44,0.60) 100%)' }} />
+                <div className="absolute inset-0" style={{ background: 'linear-gradient(to top, var(--ag-base) 0%, transparent 30%)' }} />
+
+                {/* Ambient floating orbs */}
+                {[
+                    { size: 300, x: '10%', y: '20%', color: 'var(--ag-saffron)', opacity: 0.12, dur: 14 },
+                    { size: 250, x: '70%', y: '60%', color: 'var(--ag-emerald)', opacity: 0.10, dur: 18 },
+                    { size: 200, x: '40%', y: '75%', color: 'var(--ag-blue)', opacity: 0.08, dur: 16 },
+                ].map((orb, i) => (
+                    <motion.div key={i}
+                        className="absolute rounded-full pointer-events-none"
+                        style={{ width: orb.size, height: orb.size, left: orb.x, top: orb.y, background: orb.color, opacity: orb.opacity, filter: 'blur(80px)' }}
+                        animate={{ x: [0, 30, -20, 0], y: [0, -25, 15, 0], scale: [1, 1.15, 0.9, 1] }}
+                        transition={{ duration: orb.dur, repeat: Infinity, ease: 'easeInOut' }}
+                    />
+                ))}
+
+                {/* India tricolor top bar */}
+                <div className="absolute top-0 left-0 right-0 h-1.5 flex z-20">
+                    <div className="flex-1" style={{ background: 'var(--ag-saffron)' }} />
+                    <div className="flex-1 bg-white" />
+                    <div className="flex-1" style={{ background: 'var(--ag-emerald)' }} />
+                </div>
+
+                {/* Content */}
+                <div className="relative z-10 flex flex-col justify-between p-14 w-full h-full">
+                    {/* Logo */}
+                    <motion.div initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }}
+                        className="flex items-center gap-5">
+                        <div className="w-16 h-16 rounded-2xl ag-glass flex items-center justify-center text-4xl relative overflow-hidden group">
+                            <div className="absolute inset-0 bg-gradient-to-tr from-white/0 via-white/10 to-white/0 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700" />
+                            🏛️
+                        </div>
+                        <div>
+                            <h1 className="text-white text-4xl font-extrabold tracking-wide" style={{ fontFamily: 'var(--ag-font-display)' }}>सुविधा</h1>
+                            <p className="text-xs uppercase tracking-[0.3em] text-white/50 font-medium mt-1" style={{ fontFamily: 'var(--ag-font-body)' }}>SUVIDHA Civic Portal</p>
+                        </div>
+                    </motion.div>
+
+                    {/* Hero text + floating stat bubbles */}
+                    <motion.div initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.4 }}>
+                        <h2 className="text-[3.5rem] font-extrabold leading-[1.05] text-white mb-3" style={{ fontFamily: 'var(--ag-font-display)' }}>
+                            Smart Services<br />
+                            <span className="bg-clip-text text-transparent" style={{ backgroundImage: `linear-gradient(135deg, var(--ag-saffron), #fff, var(--ag-emerald))` }}>for Smart Citizens</span>
+                        </h2>
+                        <p className="text-white/50 text-xl mb-14" style={{ fontFamily: 'var(--ag-font-body)' }}>स्मार्ट सिटी · स्मार्ट जीवन</p>
+
+                        {/* Floating stat bubbles that drift upward */}
+                        <div className="flex flex-wrap gap-4">
+                            {STATS.map((s, i) => (
+                                <motion.div key={s.label}
+                                    initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 + i * 0.1 }}
+                                    className="ag-glass rounded-2xl px-6 py-4 text-center ag-hover-lift"
+                                    style={{ animation: `ag-float-up ${5 + i}s ease-in-out ${s.delay}s infinite` }}>
+                                    <div className="text-2xl font-extrabold text-white tracking-tight" style={{ fontFamily: 'var(--ag-font-display)' }}>{s.value}</div>
+                                    <div className="text-[10px] uppercase tracking-[0.2em] text-white/40 font-semibold mt-1">{s.label}</div>
+                                </motion.div>
+                            ))}
+                        </div>
+                    </motion.div>
+
+                    {/* Security badges */}
+                    <div className="flex gap-3 items-center">
+                        <div className="h-px bg-white/10 flex-1" />
+                        {['🔒 256-bit SSL', '🇮🇳 UIDAI Assured', '✅ IT Act'].map((b, i) => (
+                            <motion.span key={b} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1 + i * 0.15 }}
+                                className="text-white/40 text-[11px] font-medium ag-glass rounded-full px-4 py-2">
+                                {b}
+                            </motion.span>
+                        ))}
+                    </div>
+                </div>
+            </div>
+
+            {/* ═══ RIGHT — Floating Glass Login Card ═══ */}
+            <div className="flex-1 flex flex-col items-center justify-center p-6 lg:p-14 relative overflow-hidden ag-mesh-bg">
+
+                {/* Ambient background orbs */}
+                <motion.div className="absolute w-[400px] h-[400px] rounded-full pointer-events-none" style={{ background: 'var(--ag-saffron)', opacity: 0.06, filter: 'blur(100px)', top: '10%', right: '-10%' }}
+                    animate={{ x: [0, -40, 20, 0], y: [0, 30, -20, 0] }} transition={{ duration: 20, repeat: Infinity, ease: 'easeInOut' }} />
+                <motion.div className="absolute w-[350px] h-[350px] rounded-full pointer-events-none" style={{ background: 'var(--ag-emerald)', opacity: 0.05, filter: 'blur(100px)', bottom: '5%', left: '-5%' }}
+                    animate={{ x: [0, 30, -20, 0], y: [0, -30, 15, 0] }} transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut' }} />
+
+                <div className="w-full max-w-md relative z-10">
+
+                    {/* Mobile-only logo */}
+                    <div className="lg:hidden text-center mb-8">
+                        <div className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center text-4xl ag-glass mb-3">🏛️</div>
+                        <h2 className="text-3xl font-extrabold text-white" style={{ fontFamily: 'var(--ag-font-display)' }}>सुविधा</h2>
+                    </div>
+
+                    {/* Header */}
+                    <motion.div initial={{ y: -15, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="text-center mb-10">
+                        <h2 className="text-4xl font-extrabold text-white tracking-tight" style={{ fontFamily: 'var(--ag-font-display)' }}>Citizen Login</h2>
+                        <p className="text-white/40 font-medium mt-2 text-lg" style={{ fontFamily: 'var(--ag-font-body)' }}>नागरिक पोर्टल में आपका स्वागत है</p>
+                    </motion.div>
+
+                    {/* ── ORBITAL STEP INDICATORS ── */}
+                    {step !== 'SUCCESS' && (
+                        <div className="flex items-center justify-center mb-10 relative px-4">
+                            {/* Animated gradient connector line */}
+                            <div className="absolute top-1/2 left-[15%] right-[15%] h-[3px] -translate-y-1/2 rounded-full overflow-hidden">
+                                <div className="absolute inset-0 bg-white/5 rounded-full" />
+                                <motion.div className="h-full rounded-full animate-ag-gradient-line"
+                                    style={{ background: `linear-gradient(90deg, var(--ag-saffron), var(--ag-emerald), var(--ag-saffron))`, width: `${((stepIdx + 1) / STEPS.length) * 100}%` }}
+                                    layout transition={{ duration: 0.5 }} />
+                            </div>
+
+                            <div className="flex items-center justify-between w-full relative z-10">
+                                {STEPS.map((s, i) => {
+                                    const Icon = s.icon;
+                                    const active = i === stepIdx;
+                                    const done = i < stepIdx;
+                                    return (
+                                        <div key={s.key} className="flex flex-col items-center gap-2.5">
+                                            <motion.div
+                                                animate={{
+                                                    scale: active ? 1.15 : 1,
+                                                    boxShadow: active ? '0 0 25px var(--ag-saffron-glow), 0 0 50px rgba(255,107,0,0.1)' : done ? '0 0 15px var(--ag-emerald-glow)' : '0 0 0 transparent'
+                                                }}
+                                                transition={{ type: 'spring', stiffness: 300, damping: 20 }}
+                                                className={`w-12 h-12 rounded-full flex items-center justify-center relative transition-colors duration-300
+                                                    ${active ? 'ag-glass border-[var(--ag-saffron)] border-2' : done ? 'bg-[var(--ag-emerald)]/20 border border-[var(--ag-emerald)]/40' : 'ag-glass'}`}>
+                                                {done ? <CheckCircle2 size={20} style={{ color: 'var(--ag-emerald)' }} /> : <Icon size={20} className={active ? 'text-white' : 'text-white/40'} />}
+                                                {/* Orbital glow ring */}
+                                                {active && (
+                                                    <motion.div className="absolute inset-0 rounded-full border-2"
+                                                        style={{ borderColor: 'var(--ag-saffron)' }}
+                                                        animate={{ scale: [1, 1.5], opacity: [0.6, 0] }}
+                                                        transition={{ repeat: Infinity, duration: 2, ease: 'easeOut' }} />
+                                                )}
+                                            </motion.div>
+                                            <span className="text-[10px] font-bold uppercase tracking-[0.15em]"
+                                                style={{ fontFamily: 'var(--ag-font-body)', color: active ? 'var(--ag-saffron)' : done ? 'var(--ag-emerald)' : 'rgba(255,255,255,0.25)' }}>
+                                                {s.label}
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* ── FLOATING GLASS CARD ── */}
+                    <motion.div
+                        className="ag-glass rounded-[2rem] p-8 sm:p-10 relative overflow-hidden ag-hover-lift"
+                        style={{ boxShadow: 'var(--ag-shadow-dramatic)' }}
+                        initial={{ y: 20, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        transition={{ delay: 0.2, type: 'spring', stiffness: 200, damping: 25 }}>
+
+                        {/* Saffron top accent */}
+                        <div className="absolute top-0 left-0 right-0 h-[3px]" style={{ background: `linear-gradient(90deg, var(--ag-saffron), transparent 70%)` }} />
+
+                        {/* Holographic shimmer overlay */}
+                        <div className="absolute inset-0 pointer-events-none overflow-hidden rounded-[2rem]">
+                            <div className="absolute inset-0" style={{ background: 'linear-gradient(110deg, transparent 30%, rgba(255,255,255,0.03) 45%, transparent 60%)', backgroundSize: '200% 100%', animation: 'ag-holo-shimmer 4s ease-in-out infinite' }} />
+                        </div>
+
+                        <AnimatePresence mode="wait">
+
+                            {/* ── PHONE ── */}
+                            {step === 'PHONE' && (
+                                <motion.div key="phone" initial={{ opacity: 0, x: 25 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -25 }} transition={{ duration: 0.3 }}>
+                                    <div className="mb-8">
+                                        <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-5" style={{ background: 'rgba(255,107,0,0.1)', border: '1px solid rgba(255,107,0,0.2)' }}>
+                                            <Phone size={26} style={{ color: 'var(--ag-saffron)' }} />
+                                        </div>
+                                        <h3 className="text-2xl font-extrabold text-white mb-2" style={{ fontFamily: 'var(--ag-font-display)' }}>Mobile Number</h3>
+                                        <p className="text-white/40" style={{ fontFamily: 'var(--ag-font-body)' }}>We'll send a verification code for secure access.</p>
+                                    </div>
+
+                                    <div className="space-y-6">
+                                        <div>
+                                            <label className="block text-xs font-bold text-white/60 mb-2.5 uppercase tracking-wider" style={{ fontFamily: 'var(--ag-font-body)' }}>Mobile Number</label>
+                                            <div className="flex rounded-2xl overflow-hidden" style={{ boxShadow: '0 4px 20px rgba(0,0,0,0.2)' }}>
+                                                <div className="flex items-center px-5 text-white/60 text-base font-medium ag-glass border-r-0 rounded-r-none" style={{ fontFamily: 'var(--ag-font-mono)' }}>
+                                                    🇮🇳 +91
+                                                </div>
+                                                <input type="tel" inputMode="numeric" maxLength={10} value={phone}
+                                                    onChange={e => { setPhone(e.target.value.replace(/\D/g, '').slice(0, 10)); setErrors({}); }}
+                                                    onKeyDown={e => e.key === 'Enter' && handleNext()}
+                                                    placeholder="98765 43210" autoFocus
+                                                    className={`flex-1 py-4 px-5 outline-none text-white text-xl tracking-[0.15em] transition-all duration-300 ag-input-glow
+                                                        ${errors.phone ? 'bg-red-500/10 border-red-400/30' : phone.length === 10 ? 'bg-[var(--ag-emerald)]/5' : 'bg-white/5'}`}
+                                                    style={{ fontFamily: 'var(--ag-font-mono)', border: 'none' }}
+                                                />
+                                            </div>
+                                            {errors.phone && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-red-400 text-sm mt-2 font-bold flex items-center gap-1.5"><Shield size={14} /> {errors.phone}</motion.p>}
+                                            {phone.length === 10 && !errors.phone && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-sm mt-2 font-bold flex items-center gap-1.5" style={{ color: 'var(--ag-emerald)' }}><CheckCircle2 size={14} /> Valid number</motion.p>}
+                                        </div>
+
+                                        <button onClick={handleNext} disabled={isLoading}
+                                            className="ag-btn-3d group relative w-full py-4 text-white font-bold text-lg rounded-2xl transition-all disabled:opacity-50 flex items-center justify-center gap-3 overflow-hidden"
+                                            style={{ background: 'var(--ag-saffron)', fontFamily: 'var(--ag-font-display)' }}>
+                                            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/15 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700" />
+                                            {isLoading ? <div className="w-6 h-6 border-3 border-white/30 border-t-white rounded-full animate-spin" /> : <>Continue <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" /></>}
+                                        </button>
+                                    </div>
+                                </motion.div>
+                            )}
+
+                            {/* ── AADHAAR ── */}
+                            {step === 'AADHAAR' && (
+                                <motion.div key="aadhaar" initial={{ opacity: 0, x: 25 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -25 }} transition={{ duration: 0.3 }}>
+                                    <div className="mb-8">
+                                        <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-5" style={{ background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.2)' }}>
+                                            <Shield size={26} style={{ color: 'var(--ag-blue)' }} />
+                                        </div>
+                                        <h3 className="text-2xl font-extrabold text-white mb-2" style={{ fontFamily: 'var(--ag-font-display)' }}>Aadhaar Number</h3>
+                                        <p className="text-white/40" style={{ fontFamily: 'var(--ag-font-body)' }}>Verify your identity instantly.</p>
+                                    </div>
+
+                                    {/* Holographic Aadhaar Card */}
+                                    <div className="ag-glass ag-holo rounded-2xl p-6 mb-7 relative overflow-hidden group" style={{ boxShadow: 'var(--ag-shadow-lifted)' }}>
+                                        <div className="relative flex items-center justify-between z-10">
+                                            <div>
+                                                <p className="text-white/30 text-[10px] font-bold uppercase tracking-[0.25em] mb-1.5 flex items-center gap-1.5">
+                                                    <Shield size={10} /> UIDAI
+                                                </p>
+                                                <p className="text-white font-bold text-xl tracking-[0.2em]" style={{ fontFamily: 'var(--ag-font-mono)' }}>
+                                                    {aadhaar || 'XXXX XXXX 0000'}
+                                                </p>
+                                            </div>
+                                            <div className="w-12 h-12 rounded-full ag-glass flex items-center justify-center text-2xl group-hover:scale-110 transition-transform">🪪</div>
+                                        </div>
+                                        <div className="absolute -bottom-8 -right-8 w-24 h-24 rounded-full" style={{ background: 'var(--ag-saffron)', opacity: 0.15, filter: 'blur(30px)' }} />
+                                        <div className="absolute -top-8 -left-8 w-24 h-24 rounded-full" style={{ background: 'var(--ag-emerald)', opacity: 0.15, filter: 'blur(30px)' }} />
+                                    </div>
+
+                                    <div className="space-y-6">
+                                        <div>
+                                            <label className="flex items-center justify-between text-xs font-bold text-white/60 mb-2.5 uppercase tracking-wider">
+                                                <span>12-Digit Aadhaar</span>
+                                                <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'rgba(59,130,246,0.15)', color: 'var(--ag-blue)' }}>Encrypted 🔒</span>
+                                            </label>
+                                            <input type="text" inputMode="numeric" maxLength={14} autoFocus value={aadhaar}
+                                                onChange={e => { setAadhaar(formatAadhaar(e.target.value)); setErrors({}); }}
+                                                onKeyDown={e => e.key === 'Enter' && handleNext()}
+                                                placeholder="0000 0000 0000"
+                                                className={`w-full py-4 px-6 rounded-2xl outline-none text-2xl font-bold text-white text-center tracking-[0.2em] transition-all ag-input-glow
+                                                    ${errors.aadhaar ? 'bg-red-500/10 border border-red-400/30' : 'ag-glass'}`}
+                                                style={{ fontFamily: 'var(--ag-font-mono)' }}
+                                            />
+                                            {errors.aadhaar && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-red-400 text-sm mt-2 font-bold"><Shield size={14} /> {errors.aadhaar}</motion.p>}
+                                        </div>
+
+                                        <button onClick={handleNext} disabled={isLoading}
+                                            className="ag-btn-3d group relative w-full py-4 text-white font-bold text-lg rounded-2xl transition-all disabled:opacity-50 flex items-center justify-center gap-3 overflow-hidden"
+                                            style={{ background: 'var(--ag-blue)', fontFamily: 'var(--ag-font-display)' }}>
+                                            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/15 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700" />
+                                            {isLoading ? <div className="w-6 h-6 border-3 border-white/30 border-t-white rounded-full animate-spin" /> : <>Generate OTP <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" /></>}
+                                        </button>
+                                        <button onClick={() => setStep('PHONE')} className="w-full py-2 text-white/30 hover:text-white/60 text-sm font-semibold transition-colors">← Edit Phone</button>
+                                    </div>
+                                </motion.div>
+                            )}
+
+                            {/* ── OTP ── */}
+                            {step === 'OTP' && (
+                                <motion.div key="otp" initial={{ opacity: 0, x: 25 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -25 }} transition={{ duration: 0.3 }}>
+                                    <div className="mb-6">
+                                        <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-5" style={{ background: 'rgba(0,200,150,0.1)', border: '1px solid rgba(0,200,150,0.2)' }}>
+                                            <Lock size={26} style={{ color: 'var(--ag-emerald)' }} />
+                                        </div>
+                                        <h3 className="text-2xl font-extrabold text-white mb-2" style={{ fontFamily: 'var(--ag-font-display)' }}>Secure Login</h3>
+                                        <p className="text-white/40">
+                                            OTP sent to <span className="font-bold text-white/70 ag-glass px-2 py-0.5 rounded-md text-sm" style={{ fontFamily: 'var(--ag-font-mono)' }}>{maskedPhone || 'mobile'}</span>
+                                        </p>
+                                    </div>
+
+                                    {/* Demo banner */}
+                                    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
+                                        className="ag-glass rounded-2xl p-4 flex items-center gap-4 mb-7" style={{ borderColor: 'rgba(255,107,0,0.15)' }}>
+                                        <div className="w-10 h-10 rounded-full flex items-center justify-center text-xl" style={{ background: 'rgba(255,107,0,0.1)' }}>📟</div>
+                                        <div className="flex-1">
+                                            <p className="font-bold text-sm" style={{ color: 'var(--ag-saffron)', fontFamily: 'var(--ag-font-display)' }}>Demo Auto-Fill</p>
+                                            <p className="text-white/30 text-xs">OTP pre-filled for demo.</p>
+                                        </div>
+                                        <span className="h-2 w-2 rounded-full animate-pulse" style={{ background: 'var(--ag-emerald)' }} />
+                                    </motion.div>
+
+                                    <div className="space-y-7">
+                                        {/* OTP boxes */}
+                                        <div className="ag-glass p-6 rounded-3xl relative overflow-hidden">
+                                            <div className="relative z-10"><OTPInput values={otp} onChange={setOtp} /></div>
+                                        </div>
+
+                                        {errors.otp && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-red-400 text-sm font-bold text-center">⚠️ {errors.otp}</motion.p>}
+
+                                        {/* Timer */}
+                                        <div className="flex items-center justify-between px-1">
+                                            <button disabled={timer > 0}
+                                                onClick={() => { setTimer(60); setOtp(['1', '2', '3', '4', '5', '6']); }}
+                                                className={`flex items-center gap-2 text-sm font-bold transition-all ${timer > 0 ? 'text-white/20 cursor-not-allowed' : 'text-white/60 hover:text-white'}`}>
+                                                <RefreshCcw size={14} /> {timer > 0 ? `Resend in ${timer}s` : 'Resend'}
+                                            </button>
+                                            <div className="relative w-10 h-10 flex items-center justify-center ag-glass rounded-full">
+                                                <svg className="absolute inset-0 w-full h-full -rotate-90 transform p-1" viewBox="0 0 48 48">
+                                                    <circle cx="24" cy="24" r="20" fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="4" />
+                                                    <motion.circle cx="24" cy="24" r="20" fill="none"
+                                                        stroke={timer > 15 ? 'var(--ag-saffron)' : 'var(--ag-red)'}
+                                                        strokeWidth="4" strokeLinecap="round"
+                                                        strokeDasharray={`${2 * Math.PI * 20}`}
+                                                        strokeDashoffset={`${2 * Math.PI * 20 * (1 - timer / 60)}`}
+                                                        transition={{ duration: 1, ease: 'linear' }} />
+                                                </svg>
+                                                <span className="text-xs font-extrabold text-white relative z-10" style={{ fontFamily: 'var(--ag-font-mono)' }}>{timer}</span>
+                                            </div>
+                                        </div>
+
+                                        <button onClick={handleVerify} disabled={isLoading || otp.some(d => !d)}
+                                            className="ag-btn-3d group relative w-full py-4 text-white font-bold text-lg rounded-2xl transition-all disabled:opacity-50 flex items-center justify-center gap-3 overflow-hidden"
+                                            style={{ background: 'var(--ag-emerald)', fontFamily: 'var(--ag-font-display)' }}>
+                                            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/15 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700" />
+                                            {isLoading ? <div className="w-6 h-6 border-3 border-white/30 border-t-white rounded-full animate-spin" /> : <><Lock size={20} /> Verify &amp; Login</>}
+                                        </button>
+                                    </div>
+                                </motion.div>
+                            )}
+
+                            {/* ── SUCCESS ── */}
+                            {step === 'SUCCESS' && (
+                                <motion.div key="success" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="text-center py-10">
+                                    <div className="relative w-28 h-28 mx-auto mb-8">
+                                        <motion.div className="absolute inset-0 rounded-full" style={{ background: 'var(--ag-emerald)', opacity: 0.15 }}
+                                            animate={{ scale: [1, 1.4, 1], opacity: [0.15, 0, 0.15] }} transition={{ duration: 2, repeat: Infinity }} />
+                                        <div className="absolute inset-0 flex items-center justify-center z-10 rounded-full ag-glass" style={{ boxShadow: '0 0 40px var(--ag-emerald-glow)' }}>
+                                            <CheckCircle2 size={48} style={{ color: 'var(--ag-emerald)' }} strokeWidth={3} />
+                                        </div>
+                                    </div>
+                                    <h3 className="text-3xl font-extrabold text-white mb-2" style={{ fontFamily: 'var(--ag-font-display)' }}>Access Granted</h3>
+                                    <p className="text-white/40 mb-10">Preparing your dashboard.</p>
+                                    <div className="w-48 mx-auto h-1.5 rounded-full overflow-hidden ag-glass">
+                                        <motion.div className="h-full rounded-full"
+                                            style={{ background: `linear-gradient(90deg, var(--ag-saffron), var(--ag-emerald))` }}
+                                            initial={{ width: '0%' }} animate={{ width: '100%' }} transition={{ duration: 2, ease: 'easeInOut' }} />
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </motion.div>
+
+                    {/* Footer */}
+                    <p className="text-center text-white/20 text-[11px] font-medium tracking-wider uppercase mt-8" style={{ fontFamily: 'var(--ag-font-body)' }}>
+                        🔒 Secured by 256-bit SSL · UIDAI Certified
+                    </p>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default AuthScreen;

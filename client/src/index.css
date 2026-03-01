@@ -1,0 +1,150 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* === PRIMARY PALETTE === */
+    --color-navy-900: #0A0F2C;
+    --color-navy-800: #0D1A4A;
+    --color-navy-700: #132161;
+    --color-navy-600: #1A2F8A;
+    --color-navy-500: #2040B8;
+    --color-navy-400: #3A5AD4;
+    --color-navy-300: #6A84E8;
+    --color-navy-200: #A8B8F2;
+    --color-navy-100: #E8EDF8;
+    --color-navy-50: #F4F6FD;
+
+    /* === INDIAN TRICOLOR ACCENTS === */
+    --color-saffron-600: #CF6200;
+    --color-saffron-500: #FF7A00;
+    --color-saffron-400: #FF9933;
+    --color-saffron-300: #FFB366;
+    --color-saffron-100: #FFF2E0;
+
+    --color-green-700: #0A5E0A;
+    --color-green-500: #138808;
+    --color-green-400: #20AD14;
+    --color-green-100: #E8F7E8;
+
+    --color-chakra: #000080;
+
+    /* === SEMANTIC COLORS === */
+    --color-success: #16A34A;
+    --color-success-light: #DCFCE7;
+    --color-warning: #D97706;
+    --color-warning-light: #FEF3C7;
+    --color-error: #DC2626;
+    --color-error-light: #FEE2E2;
+    --color-info: #0284C7;
+    --color-info-light: #E0F2FE;
+
+    /* === TYPOGRAPHY === */
+    --font-display: 'Yatra One', 'Noto Serif Devanagari', serif;
+    --font-heading: 'Mukta', 'Noto Sans', sans-serif;
+    --font-body: 'Hind', 'Noto Sans', 'Noto Sans Devanagari', sans-serif;
+    --font-mono: 'JetBrains Mono', 'Courier New', monospace;
+  }
+
+  body {
+    @apply font-body bg-navy-900 text-white min-h-screen antialiased;
+  }
+}
+
+@layer components {
+
+  /* Responsive type scale */
+  .text-display {
+    font-size: clamp(48px, 6vw, 80px);
+    font-family: var(--font-display);
+    font-weight: 700;
+    line-height: 1.1;
+  }
+
+  .text-h1 {
+    font-size: clamp(36px, 4.5vw, 56px);
+    font-family: var(--font-heading);
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .text-h2 {
+    font-size: clamp(28px, 3.5vw, 44px);
+    font-family: var(--font-heading);
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .text-h3 {
+    font-size: clamp(22px, 2.8vw, 34px);
+    font-family: var(--font-heading);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .text-h4 {
+    font-size: clamp(18px, 2.2vw, 26px);
+    font-family: var(--font-heading);
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .text-body-xl {
+    font-size: clamp(18px, 2vw, 24px);
+    font-family: var(--font-body);
+    font-weight: 400;
+    line-height: 1.6;
+  }
+
+  .text-body {
+    font-size: clamp(16px, 1.8vw, 20px);
+    font-family: var(--font-body);
+    font-weight: 400;
+    line-height: 1.6;
+  }
+
+  .text-body-sm {
+    font-size: clamp(14px, 1.5vw, 18px);
+    font-family: var(--font-body);
+    font-weight: 400;
+    line-height: 1.5;
+  }
+
+  .text-label {
+    font-size: clamp(12px, 1.3vw, 16px);
+    font-family: var(--font-body);
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0.5px;
+  }
+
+  .text-mono {
+    font-size: clamp(14px, 1.5vw, 18px);
+    font-family: var(--font-mono);
+    font-weight: 400;
+  }
+
+  .btn-primary {
+    @apply bg-navy-600 hover:bg-navy-500 text-white font-medium py-3 px-6 rounded-lg transition-colors duration-200 shadow-md flex items-center justify-center gap-2;
+  }
+}
+
+/* Animations from spec */
+@keyframes chakra-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-chakra-spin {
+  animation: chakra-spin 120s linear infinite;
+}
+
+.bg-noise {
+  background-image: url('data:image/svg+xml,%3Csvg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"%3E%3Cfilter id="noiseFilter"%3E%3CfeTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/%3E%3C/filter%3E%3Crect width="100%25" height="100%25" filter="url(%23noiseFilter)"/%3E%3C/svg%3E');
+}

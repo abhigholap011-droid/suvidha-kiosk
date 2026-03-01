@@ -1,0 +1,3 @@
+﻿src/components/ai/VisionScanner.tsx(4,21): error TS6133: 'Zap' is declared but its value is never read.
+src/components/ai/VisionScanner.tsx(4,35): error TS6133: 'CheckCircle2' is declared but its value is never read.
+src/components/CommandCenter.tsx(7,33): error TS6133: 'Settings' is declared but its value is never read.
